@@ -1,3 +1,4 @@
+import '../../attendance/domain/arrival_scan_input.dart';
 import '../domain/operations_models.dart';
 import '../domain/operations_repository.dart';
 import 'remote/operations_api.dart';
@@ -332,20 +333,54 @@ class OperationsRepositoryImpl implements OperationsRepository {
     );
   }
 
+  ArrivalReceipt _arrivalReceipt(dynamic value) {
+    if (value is! Map<String, dynamic>) {
+      throw const ApiFailure(0, 'Respuesta de llegada incompleta.');
+    }
+    int positive(String key) {
+      final number = value[key];
+      if (number is! int || number < 1) {
+        throw const ApiFailure(0, 'Respuesta de llegada incompleta.');
+      }
+      return number;
+    }
+
+    final receipt = ArrivalReceipt(
+      checkInId: positive('checkInId'),
+      appointmentId: positive('appointmentId'),
+      queueEntryId: positive('queueEntryId'),
+      position: positive('position'),
+      totalInQueue: positive('totalInQueue'),
+    );
+    if (receipt.position > receipt.totalInQueue) {
+      throw const ApiFailure(0, 'Respuesta de cola incompleta.');
+    }
+    return receipt;
+  }
+
   @override
   Future<ArrivalReceipt> registerArrival(String bookingCode) async {
-    final data = _map(
-      await api.post('check-ins/code', {
-        'bookingCode': bookingCode.trim().toUpperCase(),
-      }),
+    final input = ArrivalScanInput.parse(bookingCode, manual: true);
+    return _arrivalReceipt(
+      await api.post('check-ins/code', {'bookingCode': input.value}),
     );
-    return ArrivalReceipt(
-      checkInId: (data['checkInId'] as num).toInt(),
-      appointmentId: (data['appointmentId'] as num).toInt(),
-      queueEntryId: (data['queueEntryId'] as num).toInt(),
-      position: (data['position'] as num).toInt(),
-      totalInQueue: (data['totalInQueue'] as num).toInt(),
+  }
+
+  @override
+  Future<ArrivalReceipt> registerArrivalQr(String qrToken) async {
+    final input = ArrivalScanInput.parse(qrToken);
+    if (input.kind != ArrivalScanKind.signedToken) {
+      throw const FormatException('Se requiere un token QR.');
+    }
+    return _arrivalReceipt(
+      await api.post('check-ins/qr', {'qrToken': input.value}),
     );
+  }
+
+  @override
+  Future<TimeBlock> getArrivalBlock(int appointmentId) async {
+    final appointment = _map(await api.get('appointments/$appointmentId'));
+    return getTimeBlock((appointment['timeSlotId'] as num).toInt());
   }
 
   @override

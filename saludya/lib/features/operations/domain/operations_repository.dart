@@ -17,6 +17,8 @@ abstract class OperationsRepository {
   Future<AttendanceQueue?> getAttendanceQueue(int timeSlotId, DateTime date);
   Future<List<QueueEntry>> getQueueEntries(int queueId);
   Future<ArrivalReceipt> registerArrival(String bookingCode);
+  Future<ArrivalReceipt> registerArrivalQr(String qrToken);
+  Future<TimeBlock> getArrivalBlock(int appointmentId);
   Future<void> callNext(int queueId);
   Future<void> startAttention(int queueEntryId);
   Future<void> finishAttention(int queueEntryId);
