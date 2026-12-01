@@ -95,6 +95,8 @@ class _RuleEditDialogState extends State<RuleEditDialog> {
             TextField(
               controller: _controller,
               autofocus: true,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _submit(),
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: false,
               ),
