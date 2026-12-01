@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'arrival_scanner_page.dart';
+
 import 'package:flutter/material.dart';
 import 'package:get_it/get_it.dart';
 import 'package:saludya/core/design/saludya_palette.dart';
@@ -17,7 +19,10 @@ class AttendancePage extends StatefulWidget {
     this.initialBlock,
     this.active = true,
     this.initialCancelled = false,
+    this.arrivalCameraBuilder,
   });
+
+  final ArrivalCameraBuilder? arrivalCameraBuilder;
 
   @override
   State<AttendancePage> createState() => _AttendancePageState();
@@ -241,6 +246,67 @@ class _AttendancePageState extends State<AttendancePage> {
     }
   }
 
+  Future<void> _scanArrival() async {
+    if (_saving) return;
+    _refreshTimer?.cancel();
+    final receipt = await Navigator.of(context).push<ArrivalReceipt>(
+      MaterialPageRoute(
+        builder: (_) => ArrivalScannerPage(
+          repository: _repository,
+          cameraBuilder: widget.arrivalCameraBuilder,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (receipt == null) {
+      _syncTimer();
+      return;
+    }
+    setState(() => _saving = true);
+    var queueUpdated = false;
+    TimeBlock? scannedBlock;
+    try {
+      final block = await _repository.getArrivalBlock(receipt.appointmentId);
+      scannedBlock = block;
+      if (!mounted) return;
+      setState(() {
+        _date = block.date;
+        _selectedBlock = block;
+        _showCancelled = false;
+      });
+      await _load();
+      queueUpdated = mounted && _selectedBlock != null && _error == null;
+    } catch (_) {
+      // Registration already succeeded. A refresh error must not repeat the check-in.
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+    if (!mounted) return;
+    _syncTimer();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(
+          Icons.check_circle_outline,
+          color: SaludYaPalette.primary,
+          size: 38,
+        ),
+        title: const Text('Llegada confirmada'),
+        content: Text(
+          'Reserva #${receipt.appointmentId}\nPosición en la cola: ${receipt.position} de ${receipt.totalInQueue}.'
+          '${scannedBlock == null ? "" : "\n${formatSpanishDate(scannedBlock.date)} · ${scannedBlock.room} · ${scannedBlock.startHour}–${scannedBlock.endHour}"}'
+          '${queueUpdated ? "" : "\nNo se pudo actualizar el bloque. Actualiza la cola; la llegada ya quedó registrada."}',
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Ver cola'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _callNext() async {
     final queue = _queue;
     if (queue == null || queue.status != 'OPEN' || _saving || _hasActiveTurn) {
@@ -401,6 +467,12 @@ class _AttendancePageState extends State<AttendancePage> {
             },
           ),
           const SizedBox(height: 14),
+          FilledButton.icon(
+            onPressed: _saving ? null : _scanArrival,
+            icon: const Icon(Icons.qr_code_scanner),
+            label: const Text('Escanear QR de la cita'),
+          ),
+          const SizedBox(height: 14),
           Row(
             children: [
               Expanded(
@@ -486,6 +558,7 @@ class _AttendancePageState extends State<AttendancePage> {
     final current = _currentTurn;
     return [
       DropdownButtonFormField<int>(
+        key: ValueKey('attendance-block-${block.id}'),
         initialValue: block.id,
         isExpanded: true,
         decoration: const InputDecoration(

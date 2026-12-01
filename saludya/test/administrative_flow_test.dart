@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:saludya/features/attendance/presentation/attendance_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:saludya/features/main/main_page.dart';
@@ -104,10 +105,69 @@ void main() {
       await locator.reset();
     },
   );
+  for (final refreshFails in [false, true]) {
+    testWidgets(
+      'QR confirms arrival and refresh failure=$refreshFails never repeats the write',
+      (tester) async {
+        final locator = GetIt.instance;
+        await locator.reset();
+        final repository = _FakeOperationsRepository()
+          ..failArrivalRefresh = refreshFails;
+        locator.registerSingleton<OperationsRepository>(repository);
+        locator.registerSingleton<GetEstablishmentSettingsUseCase>(
+          GetEstablishmentSettingsUseCase(
+            repository: _FakeSettingsRepository(),
+          ),
+        );
+        addTearDown(() async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await locator.reset();
+        });
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: AttendancePage(
+                arrivalCameraBuilder: (context, onRead, paused) => TextButton(
+                  onPressed: paused
+                      ? null
+                      : () => onRead(
+                          'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIyMSJ9.dGVzdA',
+                        ),
+                  child: const Text('Leer QR del paciente'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Escanear QR de la cita'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Leer QR del paciente'));
+        await tester.pumpAndSettle();
+        expect(repository.qrCalls, 1);
+        expect(find.text('Llegada confirmada'), findsOneWidget);
+        expect(find.textContaining('Reserva #21'), findsOneWidget);
+        if (refreshFails) {
+          expect(
+            find.textContaining('la llegada ya quedó registrada'),
+            findsOneWidget,
+          );
+        } else {
+          expect(repository.lastQueueBlock, 9);
+        }
+        await tester.tap(find.text('Ver cola'));
+        await tester.pumpAndSettle();
+        expect(repository.qrCalls, 1);
+      },
+    );
+  }
 }
 
 class _FakeOperationsRepository implements OperationsRepository {
   bool _arrivalRegistered = false;
+  bool failArrivalRefresh = false;
+  int qrCalls = 0;
+  int? lastQueueBlock;
   final List<String> _queueStatuses = ['WAITING', 'WAITING'];
   String? lastSubmittedCode;
   int callNextCount = 0;
@@ -183,14 +243,17 @@ class _FakeOperationsRepository implements OperationsRepository {
   Future<AttendanceQueue?> getAttendanceQueue(
     int timeSlotId,
     DateTime date,
-  ) async => _arrivalRegistered
-      ? AttendanceQueue(
-          id: 12,
-          timeSlotId: timeSlotId,
-          date: date,
-          status: 'OPEN',
-        )
-      : null;
+  ) async {
+    lastQueueBlock = timeSlotId;
+    return _arrivalRegistered
+        ? AttendanceQueue(
+            id: 12,
+            timeSlotId: timeSlotId,
+            date: date,
+            status: 'OPEN',
+          )
+        : null;
+  }
 
   @override
   Future<List<QueueEntry>> getQueueEntries(int queueId) async =>
@@ -224,6 +287,18 @@ class _FakeOperationsRepository implements OperationsRepository {
       position: 1,
       totalInQueue: 2,
     );
+  }
+
+  @override
+  Future<ArrivalReceipt> registerArrivalQr(String qrToken) async {
+    qrCalls++;
+    return registerArrival('SAL-AB12CD34EF');
+  }
+
+  @override
+  Future<TimeBlock> getArrivalBlock(int appointmentId) async {
+    if (failArrivalRefresh) throw const ApiFailure(0, 'No connection');
+    return getTimeBlock(9);
   }
 
   @override
