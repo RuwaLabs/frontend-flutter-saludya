@@ -22,15 +22,16 @@ class _AppointmentQrCameraState extends State<AppointmentQrCamera>
   final _camera = MobileScannerController(
     autoStart: false,
     formats: const [BarcodeFormat.qrCode],
-    detectionSpeed: DetectionSpeed.normal,
-    detectionTimeoutMs: 500,
+    detectionSpeed: DetectionSpeed.unrestricted,
+    cameraResolution: const Size(1280, 720),
+    autoZoom: true,
   );
   bool _foreground = true;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_syncCamera());
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_syncCamera()));
   }
 
   Future<void> _syncCamera() async {
@@ -69,39 +70,69 @@ class _AppointmentQrCameraState extends State<AppointmentQrCamera>
     borderRadius: BorderRadius.circular(16),
     child: SizedBox(
       height: 280,
-      child: MobileScanner(
-        controller: _camera,
-        onDetect: (capture) {
-          if (widget.paused || !_foreground || !mounted) return;
-          for (final barcode in capture.barcodes) {
-            final value = barcode.rawValue;
-            if (value != null && value.trim().isNotEmpty) {
-              widget.onRead(value);
-              break;
-            }
-          }
-        },
-        errorBuilder: (context, error) => ColoredBox(
-          color: SaludYaPalette.selected,
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.no_photography_outlined, size: 40),
-                  const SizedBox(height: 12),
-                  Text(
-                    error.errorCode == MobileScannerErrorCode.permissionDenied
-                        ? 'Permite el acceso a la cámara en los ajustes del dispositivo o ingresa el código de reserva.'
-                        : 'No se pudo abrir la cámara. Puedes ingresar el código de reserva.',
-                    textAlign: TextAlign.center,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          MobileScanner(
+            controller: _camera,
+            onDetect: (capture) {
+              if (widget.paused || !_foreground || !mounted) return;
+              for (final barcode in capture.barcodes) {
+                final value = barcode.rawValue;
+                if (value != null && value.trim().isNotEmpty) {
+                  widget.onRead(value);
+                  break;
+                }
+              }
+            },
+            errorBuilder: (context, error) => ColoredBox(
+              color: SaludYaPalette.selected,
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.no_photography_outlined, size: 40),
+                      const SizedBox(height: 12),
+                      Text(
+                        error.errorCode == MobileScannerErrorCode.permissionDenied
+                            ? 'Permite el acceso a la cámara en los ajustes del dispositivo o ingresa el código de reserva.'
+                            : 'No se pudo abrir la cámara. Puedes ingresar el código de reserva.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
-        ),
+          IgnorePointer(
+            child: Center(
+              child: Container(
+                width: 210,
+                height: 210,
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.white, width: 3),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+              ),
+            ),
+          ),
+          const Positioned(
+            left: 16,
+            right: 16,
+            bottom: 12,
+            child: Text(
+              'Centra el QR dentro del recuadro',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
       ),
     ),
   );
