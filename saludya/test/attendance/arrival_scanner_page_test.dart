@@ -73,7 +73,7 @@ void main() {
     expect(repo.submitted, 'SAL-AB12CD34EF');
     expect(returned, fixture.receipt);
   });
-  testWidgets('invalid scan stays on reader until explicit retry', (
+  testWidgets('unrelated QR is ignored while the reader remains active', (
     tester,
   ) async {
     await open(tester);
@@ -81,12 +81,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.text('Este QR no contiene una reserva de SaludYa.'),
-      findsOneWidget,
+      findsNothing,
     );
+    expect(find.text('Vista de cámara'), findsOneWidget);
     expect(completions, 0);
     expect(repo.qrCalls, 0);
-    await tester.tap(find.text('Volver a escanear'));
-    await tester.pumpAndSettle();
     emit(fixture.token);
     await tester.pumpAndSettle();
     expect(returned, fixture.receipt);

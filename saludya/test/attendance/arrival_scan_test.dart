@@ -119,11 +119,22 @@ void main() {
         controller.dispose();
       },
     );
-    test('unknown QR does not send a request', () async {
+    test('unknown QR is ignored without pausing the next scan', () async {
       final repo = ScanRepository();
       final controller = ArrivalScanController(repo);
       await controller.submit('https://example.test/qr');
-      expect(controller.error, isNotNull);
+      expect(controller.error, isNull);
+      expect(controller.paused, isFalse);
+      expect(repo.qrCalls + repo.codeCalls, 0);
+      await controller.submit(token);
+      expect(repo.qrCalls, 1);
+      controller.dispose();
+    });
+    test('invalid manual code still explains how to correct it', () async {
+      final repo = ScanRepository();
+      final controller = ArrivalScanController(repo);
+      await controller.submit('bad', manual: true);
+      expect(controller.error, contains('Ingresa el código de reserva'));
       expect(repo.qrCalls + repo.codeCalls, 0);
       controller.dispose();
     });

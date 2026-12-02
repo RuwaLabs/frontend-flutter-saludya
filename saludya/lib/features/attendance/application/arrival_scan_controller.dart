@@ -15,10 +15,19 @@ class ArrivalScanController extends ChangeNotifier {
 
   Future<void> submit(String value, {bool manual = false}) async {
     if (_disposed || paused) return;
+    final ArrivalScanInput input;
+    try {
+      input = ArrivalScanInput.parse(value, manual: manual);
+    } on FormatException catch (failure) {
+      if (manual) {
+        error = failure.message;
+        notifyListeners();
+      }
+      return;
+    }
     busy = true;
     notifyListeners();
     try {
-      final input = ArrivalScanInput.parse(value, manual: manual);
       final result = input.kind == ArrivalScanKind.signedToken
           ? await repository.registerArrivalQr(input.value)
           : await repository.registerArrival(input.value);

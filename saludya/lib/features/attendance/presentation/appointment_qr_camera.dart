@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../../core/design/saludya_palette.dart';
+import '../application/stable_qr_scan.dart';
+import '../domain/arrival_scan_input.dart';
 
 class AppointmentQrCamera extends StatefulWidget {
   const AppointmentQrCamera({
@@ -19,6 +21,7 @@ class AppointmentQrCamera extends StatefulWidget {
 
 class _AppointmentQrCameraState extends State<AppointmentQrCamera>
     with WidgetsBindingObserver {
+  final _stableScan = StableQrScan();
   final _camera = MobileScannerController(
     autoStart: false,
     formats: const [BarcodeFormat.qrCode],
@@ -31,7 +34,9 @@ class _AppointmentQrCameraState extends State<AppointmentQrCamera>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_syncCamera()));
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(_syncCamera()),
+    );
   }
 
   Future<void> _syncCamera() async {
@@ -49,12 +54,16 @@ class _AppointmentQrCameraState extends State<AppointmentQrCamera>
   @override
   void didUpdateWidget(covariant AppointmentQrCamera oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.paused != widget.paused) unawaited(_syncCamera());
+    if (oldWidget.paused != widget.paused) {
+      _stableScan.reset();
+      unawaited(_syncCamera());
+    }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
+    _stableScan.reset();
     unawaited(_syncCamera());
   }
 
@@ -77,13 +86,19 @@ class _AppointmentQrCameraState extends State<AppointmentQrCamera>
             controller: _camera,
             onDetect: (capture) {
               if (widget.paused || !_foreground || !mounted) return;
+              String? candidate;
               for (final barcode in capture.barcodes) {
                 final value = barcode.rawValue;
-                if (value != null && value.trim().isNotEmpty) {
-                  widget.onRead(value);
+                if (value == null) continue;
+                try {
+                  candidate = ArrivalScanInput.parse(value).value;
                   break;
+                } on FormatException {
+                  // An unrelated QR should not stop the camera or show an error.
                 }
               }
+              final confirmed = _stableScan.observe(candidate, DateTime.now());
+              if (confirmed != null) widget.onRead(confirmed);
             },
             errorBuilder: (context, error) => ColoredBox(
               color: SaludYaPalette.selected,
@@ -96,7 +111,8 @@ class _AppointmentQrCameraState extends State<AppointmentQrCamera>
                       const Icon(Icons.no_photography_outlined, size: 40),
                       const SizedBox(height: 12),
                       Text(
-                        error.errorCode == MobileScannerErrorCode.permissionDenied
+                        error.errorCode ==
+                                MobileScannerErrorCode.permissionDenied
                             ? 'Permite el acceso a la cámara en los ajustes del dispositivo o ingresa el código de reserva.'
                             : 'No se pudo abrir la cámara. Puedes ingresar el código de reserva.',
                         textAlign: TextAlign.center,
@@ -124,7 +140,7 @@ class _AppointmentQrCameraState extends State<AppointmentQrCamera>
             right: 16,
             bottom: 12,
             child: Text(
-              'Centra el QR dentro del recuadro',
+              'Mantén el QR centrado un segundo',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: Colors.white,
